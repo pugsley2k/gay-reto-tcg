@@ -23,10 +23,12 @@ Each sync does two things:
 1. It reads eBay orders since the last sync, with a one-hour overlap. Each `GRT-<card id>` SKU it finds goes through `mark_card_sold_elsewhere`: the row is locked, the card is marked sold with `sold_channel='ebay'`, an activity event is logged, and any clash with a live website checkout is flagged.
 2. It withdraws eBay listings for cards that are now unavailable or sold elsewhere.
 
-Turn sync off with the checkbox in eBay settings.
+3. **Auto-prepare** (on by default): up to 3 new cards per run go from your stock to "Waiting to publish". These are cards added after the switch was turned on, which are available, unsold and not yet on eBay. Each one is priced by the engine, falling back to the site price, and sent to eBay unpublished. Nothing goes live until you click Publish. Cards that can't be prepared (for example, no photo) get an `ebay_error`, show under "Couldn't prepare automatically", and aren't retried until you click Retry.
+
+Turn sync or auto-prepare off with the checkboxes in eBay settings.
 
 ## Migration
 `supabase/migrations/20261129200000_ebay_channel.sql` is additive. It adds the `Card.ebay_*` columns plus `sold_channel` and `vinted_removed_at`, the `ebay_settings` table, the `mark_card_sold_elsewhere` function, the `pg_cron`/`pg_net` extensions, the Vault token and the cron job. It was applied to production on 29 Nov 2026.
 
 ## Tests
-`npm run test:channels` covers pricing blends, eBay listing cleaning, listing payloads, and push/publish/withdraw/sync against fakes.
+`npm run test:channels` covers auto-prepare, pricing blends, eBay listing cleaning, listing payloads, and push/publish/withdraw/sync against fakes.

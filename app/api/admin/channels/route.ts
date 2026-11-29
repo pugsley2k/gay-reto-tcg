@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
         for (const k of ['fulfillment_policy_id', 'payment_policy_id', 'return_policy_id', 'location_key']) if (k in body) patch[k] = short(body[k], 60) || null;
         for (const k of ['postage_label', 'returns_label']) if (k in body) patch[k] = short(body[k], 160) || null;
         if (typeof body.sync_enabled === 'boolean') patch.sync_enabled = body.sync_enabled;
+        if (typeof body.auto_prepare === 'boolean') { patch.auto_prepare = body.auto_prepare; if (body.auto_prepare) patch.auto_prepare_since = new Date().toISOString(); }
         await saveSettings(patch);
         return NextResponse.json({ message: 'eBay settings saved.' });
       }
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
         if (!isId(body.id)) throw new Error('Invalid card.');
         const result = await store.markSold(body.id, 'vinted', new Date().toISOString(), user.id);
         await serverDb().from('Card').update({ vinted_removed_at: new Date().toISOString() }).eq('id', body.id);
-        const sync = await runEbaySync('manual').catch(() => null);
+        const sync = await runEbaySync('manual', { prepare: false }).catch(() => null);
         return NextResponse.json({ message: result === 'already_sold' ? 'That card was already marked sold.' : result === 'reserved_conflict' ? 'Marked sold — but it was in a website checkout at the same moment. Check Orders.' : `Marked sold on Vinted${sync && 'withdrawn' in sync && sync.withdrawn ? ' and removed from eBay' : ''}.` });
       }
       case 'vinted-removed': {
@@ -115,6 +116,12 @@ export async function POST(req: NextRequest) {
         const { error } = await serverDb().from('Card').update({ vinted_removed_at: new Date().toISOString() }).eq('id', body.id);
         if (error) throw new Error('Could not save that.');
         return NextResponse.json({ message: 'Ticked off.' });
+      }
+      case 'clear-ebay-error': {
+        if (!isId(body.id)) throw new Error('Invalid card.');
+        const { error } = await serverDb().from('Card').update({ ebay_error: null }).eq('id', body.id);
+        if (error) throw new Error('Could not reset that card.');
+        return NextResponse.json({ message: 'It will be tried again on the next sync.' });
       }
       case 'sync': return NextResponse.json({ message: 'Sync finished.', result: await runEbaySync('manual') });
       default: throw new Error('Unknown action.');

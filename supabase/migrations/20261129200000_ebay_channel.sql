@@ -80,3 +80,9 @@ $cron$);
 
 -- "Remove from Vinted" to-do: set when the owner confirms the Vinted listing is gone after a sale elsewhere.
 alter table public."Card" add column if not exists vinted_removed_at timestamptz;
+
+-- Auto-prepare: new cards added after auto_prepare_since get an unpublished eBay offer during sync.
+alter table public.ebay_settings
+  add column if not exists auto_prepare boolean not null default true,
+  add column if not exists auto_prepare_since timestamptz not null default now();
+alter table public."Card" add column if not exists ebay_error text;

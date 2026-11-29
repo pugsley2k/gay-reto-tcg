@@ -7,10 +7,10 @@ import { normCondition } from '@/lib/channels/util';
 type Card = {
   id: string; name: string; set: string | null; number: string | null; language: string | null; condition: string | null; holo_type: string | null; finish: string | null; rarity: string | null;
   price: number | null; available: boolean; sold_at: string | null; sold_channel: string | null; image_url: string | null; front_image_url: string | null; back_image_url: string | null; scan_url: string | null;
-  vinted_item_id: string | null; vinted_removed_at: string | null; ebay_offer_id: string | null; ebay_listing_id: string | null; ebay_price: number | null; ebay_status: string | null; createdAt: string;
+  vinted_item_id: string | null; vinted_removed_at: string | null; ebay_offer_id: string | null; ebay_listing_id: string | null; ebay_price: number | null; ebay_status: string | null; ebay_error: string | null; createdAt: string;
   card_sales?: { order_id: string }[];
 };
-type Settings = { fulfillment_policy_id: string | null; payment_policy_id: string | null; return_policy_id: string | null; location_key: string | null; postage_label: string | null; returns_label: string | null; sync_enabled: boolean; last_sync_at: string | null; last_sync_summary: any; error?: string };
+type Settings = { fulfillment_policy_id: string | null; payment_policy_id: string | null; return_policy_id: string | null; location_key: string | null; postage_label: string | null; returns_label: string | null; sync_enabled: boolean; auto_prepare: boolean; last_sync_at: string | null; last_sync_summary: any; error?: string };
 type Connection = { appSaved: boolean; appId: string | null; connected: boolean; expiresAt: string | null };
 type Data = { cards: Card[]; sales: Card[]; settings: Settings; connection: Connection };
 type Price = { suggested: number | null; confidence: string; sources: Record<string, number | null>; ebayCount: number; notes: string[] };
@@ -135,6 +135,7 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
   const [running, setRunning] = useState('');
   const waiting = data.cards.filter((c) => c.ebay_status === 'offer_created');
   const live = data.cards.filter((c) => c.ebay_status === 'listed');
+  const stuck = data.cards.filter((c) => c.available && !c.ebay_status && c.ebay_error);
   const ready = data.connection.connected && !!(data.settings.fulfillment_policy_id && data.settings.payment_policy_id && data.settings.return_policy_id && data.settings.location_key);
   const batchCards = batch.map((id) => byId.get(id)).filter((c): c is Card => !!c && (!c.ebay_status || c.ebay_status === 'withdrawn'));
   const setRow = (id: string, r: Partial<Row>) => setRows((all) => ({ ...all, [id]: { ...(all[id] || { id, price: '' }), ...r } }));
@@ -193,9 +194,15 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
             <button type="button" onClick={() => setBatch(batch.filter((x) => x !== c.id))}>Remove</button>
           </div>} />)}</ul>
       </section>
+      {!!stuck.length && <section className={s.panel}>
+        <div className={s.sectionHead}><h3>Couldn't prepare automatically ({stuck.length})</h3></div>
+        <p className={s.muted}>Fix the card (usually a missing photo), then retry — or add it to a batch above and send it yourself.</p>
+        <ul className={s.rows}>{stuck.map((c) => <li key={c.id}><img src={thumb(c)} alt="" /><span><strong>{c.name}</strong><small>{c.set} · {c.number} — <span className={s.warnText}>{c.ebay_error}</span></small></span>
+          <button type="button" disabled={busy === `ce-${c.id}`} onClick={() => void act(`ce-${c.id}`, { action: 'clear-ebay-error', id: c.id })}>Retry</button></li>)}</ul>
+      </section>}
       <section className={s.panel}>
         <div className={s.sectionHead}><h3>Waiting to publish ({waiting.length})</h3>{!!waiting.length && <button type="button" className={s.primary} disabled={!!running} onClick={() => void publishAll(waiting)}>{running === 'publish' ? 'Publishing…' : `Publish all ${waiting.length}`}</button>}</div>
-        <p className={s.muted}>These are on eBay's side but not visible to buyers yet — this list is your drafts screen.</p>
+        <p className={s.muted}>These are on eBay's side but not visible to buyers yet — this list is your drafts screen. New cards from your Vinted lister land here automatically within 15 minutes.</p>
         <ul className={s.previewList}>{waiting.map((c) => <Preview key={c.id} c={c} price={pounds(c.ebay_price)} settings={data.settings} aside={
           <div className={s.rowCtl}><button type="button" className={s.primary} disabled={!!running || busy === `pub-${c.id}`} onClick={() => void act(`pub-${c.id}`, { action: 'publish', id: c.id })}>Publish</button>
             <button type="button" disabled={busy === `wd-${c.id}`} onClick={() => void act(`wd-${c.id}`, { action: 'withdraw', id: c.id })}>Discard</button></div>} />)}</ul>
@@ -254,7 +261,8 @@ function EbaySettings({ data, act, busy }: { data: Data; act: (k: string, b: Rec
       <button type="button" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Edit settings'}</button></div>
     <div className={s.toolbar}>
       <label className={s.check}><input type="checkbox" checked={settings.sync_enabled} onChange={(e) => void act('sync-toggle', { action: 'save-settings', sync_enabled: e.target.checked })} /> Sync every 15 minutes</label>
-      <span className={s.muted}>Last sync {when(settings.last_sync_at)}{settings.last_sync_summary?.error ? ` — ${settings.last_sync_summary.error}` : ''}</span>
+      <label className={s.check}><input type="checkbox" checked={settings.auto_prepare} onChange={(e) => void act('prep-toggle', { action: 'save-settings', auto_prepare: e.target.checked })} /> Prepare new cards for eBay automatically</label>
+      <span className={s.muted}>Last sync {when(settings.last_sync_at)}{settings.last_sync_summary?.error ? ` — ${settings.last_sync_summary.error}` : settings.last_sync_summary?.prepared ? ` — ${settings.last_sync_summary.prepared} new card(s) prepared` : ''}</span>
       <span className={s.spacer} />
       <button type="button" disabled={busy === 'sync'} onClick={() => void act('sync', { action: 'sync' })}>{busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>
     </div>
