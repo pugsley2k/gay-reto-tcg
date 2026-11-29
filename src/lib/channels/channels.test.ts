@@ -106,3 +106,17 @@ test('sync: eBay sale marks sold; Vinted/site sale withdraws the eBay listing', 
   assert.deepEqual(f.calls, ['withdraw O-b']);
   assert.equal(f.rows.get('c')!.ebay_status, 'listed');
 });
+
+test('auto-prepare: new cards become unpublished offers; problem cards are recorded, not retried', async () => {
+  const { autoPrepare } = await import('./ebay-flow');
+  const f = fakes([card({ id: 'ok', price: 500 }), card({ id: 'nophoto', front_image_url: null, back_image_url: null, image_url: null })]);
+  f.store.newCardsToPrepare = async () => [...f.rows.values()].filter((c) => !c.ebay_status && !c.ebay_error);
+  const r = await autoPrepare({ store: f.store, api: f.api, settings, since: '2026-11-29', priceOf: async () => null });
+  assert.deepEqual(r.prepared, ['ok']);
+  assert.equal(f.rows.get('ok')!.ebay_status, 'offer_created');
+  assert.equal(f.rows.get('ok')!.ebay_price, 500); // fell back to the site price
+  assert.match(f.rows.get('nophoto')!.ebay_error!, /no https photo/);
+  assert.ok(!f.calls.some((c) => c.startsWith('publish')), 'never publishes');
+  const again = await autoPrepare({ store: f.store, api: f.api, settings, since: '2026-11-29', priceOf: async () => 7.25 });
+  assert.equal(again.prepared.length + again.skipped.length, 0);
+});

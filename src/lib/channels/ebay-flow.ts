@@ -3,7 +3,7 @@ import { buildInventoryItem, buildOffer, problemsWith, skuFor, type EbayPolicies
 
 export type ChannelCard = ListingCard & {
   price: number | null; available: boolean; sold_at: string | null; vinted_item_id?: string | null;
-  ebay_sku?: string | null; ebay_offer_id?: string | null; ebay_listing_id?: string | null; ebay_price?: number | null; ebay_status?: string | null;
+  ebay_sku?: string | null; ebay_offer_id?: string | null; ebay_listing_id?: string | null; ebay_price?: number | null; ebay_status?: string | null; ebay_error?: string | null;
 };
 export type EbaySettings = { fulfillment_policy_id: string | null; payment_policy_id: string | null; return_policy_id: string | null; location_key: string | null; last_order_sync?: string | null };
 
@@ -12,6 +12,7 @@ export interface Store {
   update(id: string, patch: Partial<ChannelCard>): Promise<void>;
   markSold(id: string, channel: 'ebay' | 'vinted', soldAt: string, actor?: string | null): Promise<string>;
   goneButOnEbay(): Promise<ChannelCard[]>; // ebay_status in (listed, offer_created) and (not available or sold)
+  newCardsToPrepare?(since: string, limit: number): Promise<ChannelCard[]>; // available, unsold, never on eBay, no ebay_error, created after since
 }
 export interface Api {
   putItem(sku: string, item: unknown): Promise<unknown>;
@@ -49,7 +50,7 @@ export async function pushCard({ id, priceGbp, settings, store, api }: { id: str
   let offerId = await existingOffer(api, sku);
   if (offerId) await api.updateOffer(offerId, offer);
   else offerId = (await api.createOffer(offer)).offerId;
-  await store.update(id, { ebay_sku: sku, ebay_offer_id: offerId, ebay_price: Math.round(priceGbp * 100), ebay_status: 'offer_created' });
+  await store.update(id, { ebay_sku: sku, ebay_offer_id: offerId, ebay_price: Math.round(priceGbp * 100), ebay_status: 'offer_created', ebay_error: null });
   return { offerId };
 }
 
@@ -96,4 +97,33 @@ export async function syncChannels({ store, api, since, log = () => {} }: { stor
     } catch (e: any) { failed.push({ id: card.id, error: String(e?.message || e) }); }
   }
   return { soldOnEbay, withdrawn, failed };
+}
+
+/**
+ * New stock → unpublished eBay offers, priced by the engine (falls back to the site price).
+ * Nothing goes live: the owner publishes from "Waiting to publish". Failures are recorded on the card and not retried automatically.
+ */
+export async function autoPrepare({ store, api, settings, since, priceOf, limit = 4 }: {
+  store: Store; api: Api; settings: EbaySettings; since: string; limit?: number;
+  priceOf: (card: ChannelCard) => Promise<number | null>;
+}) {
+  if (!store.newCardsToPrepare) return { prepared: [] as string[], skipped: [] as { id: string; reason: string }[] };
+  policiesFrom(settings); // throws early if settings are incomplete
+  const cards = await store.newCardsToPrepare(since, limit);
+  const prepared: string[] = [], skipped: { id: string; reason: string }[] = [];
+  for (const card of cards) {
+    try {
+      const suggested = await priceOf(card).catch(() => null);
+      const price = suggested ?? (card.price != null ? card.price / 100 : null);
+      const problems = problemsWith(card, price);
+      if (problems.length) throw new Error(`Can't list yet: ${problems.join(', ')}.`);
+      await pushCard({ id: card.id, priceGbp: price!, settings, store, api });
+      prepared.push(card.id);
+    } catch (e: any) {
+      const reason = String(e?.message || e).slice(0, 300);
+      skipped.push({ id: card.id, reason });
+      await store.update(card.id, { ebay_error: reason }).catch(() => {});
+    }
+  }
+  return { prepared, skipped };
 }
