@@ -7,6 +7,7 @@
     "test:promos:browser": "node --test --test-concurrency=1 tests/promo-browser.test.mjs",
     "test:cart:browser": "node --test --test-concurrency=1 tests/cart-browser.test.mjs",
     "test:agents": "tsx --test src/lib/agent-checks.test.ts src/lib/web-agent-checks.test.ts && node --test tests/checkout-database.test.mjs",
+    "test:channels": "tsx --test src/lib/channels/channels.test.ts",
     "test:checkout": "tsx --test src/lib/checkout.test.ts src/lib/capture-order.test.ts src/lib/agent-checks.test.ts && node --test tests/checkout-database.test.mjs",
     "dev": "next dev",
     "build": "next build",
