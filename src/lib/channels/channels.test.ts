@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseNumber, parseComps, searchName, normCondition } from './util';
 import { blend, cleanListings, ebayQuery, flagFor, PRICING } from './pricing';
 import { buildTitle, buildInventoryItem, buildOffer, imagesFor, problemsWith } from './ebay-listing';
-import { pushCard, publishCard, syncChannels, withdrawCard, type ChannelCard, type Store, type Api } from './ebay-flow';
+import { refreshListing, pushCard, publishCard, syncChannels, withdrawCard, type ChannelCard, type Store, type Api } from './ebay-flow';
 
 const L = (title: string, value: number) => ({ title, price: { value: String(value), currency: 'GBP' } });
 const card = (over: Partial<ChannelCard> = {}): ChannelCard => ({
@@ -139,4 +139,15 @@ test('reverse holos and Topps cards list with own photos only, no catalogue pict
   assert.ok(!imagesFor(card({ image_url: stock, set: 'Topps TV Animation Series 1' })).includes(stock));
   assert.ok(!imagesFor(card({ image_url: stock, rarity: 'Topps foil' })).includes(stock));
   assert.deepEqual(imagesFor(card({ image_url: stock, holo_type: 'Reverse Holo' })), ['https://x.supabase.co/front.jpg', 'https://x.supabase.co/back.jpg']);
+});
+
+test('refresh re-sends listing details for a card on eBay without touching price or status', async () => {
+  const f = fakes([card({ ebay_status: 'listed', ebay_sku: 'GRT-abc', ebay_offer_id: 'O1', holo_type: 'reverse holo', image_url: 'https://images.tcgdex.net/x/high.webp' })]);
+  let sent: any = null;
+  f.api.putItem = async (_sku, item) => { sent = item; return {}; };
+  await refreshListing({ id: 'abc', store: f.store, api: f.api });
+  assert.ok(!sent.product.imageUrls.includes('https://images.tcgdex.net/x/high.webp'));
+  assert.equal(f.rows.get('abc')!.ebay_status, 'listed');
+  f.rows.get('abc')!.ebay_status = null;
+  await assert.rejects(refreshListing({ id: 'abc', store: f.store, api: f.api }), /not on eBay/);
 });

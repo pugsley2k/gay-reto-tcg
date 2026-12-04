@@ -3,7 +3,7 @@ import { currentUser } from '@clerk/nextjs/server';
 import { serverDb } from '@/lib/server-db';
 import { connectionStatus, consentUrl, disconnect, newOAuthState, saveApp } from '@/lib/channels/ebay-auth';
 import { ebay } from '@/lib/channels/ebay-api';
-import { publishCard, pushCard, withdrawCard } from '@/lib/channels/ebay-flow';
+import { publishCard, pushCard, withdrawCard, refreshListing } from '@/lib/channels/ebay-flow';
 import { priceCard } from '@/lib/channels/pricing-sources';
 import { flagFor } from '@/lib/channels/pricing';
 import { CARD_COLUMNS, getSettings, saveSettings, store } from '@/lib/channels/store';
@@ -92,6 +92,11 @@ export async function POST(req: NextRequest) {
         if (!isId(body.id)) throw new Error('Invalid card.');
         const r = await pushCard({ id: body.id, priceGbp: gbp(body.price), settings: await getSettings(), store, api: ebay });
         return NextResponse.json({ message: 'Ready on eBay (not live yet).', ...r });
+      }
+      case 'refresh': {
+        if (!isId(body.id)) throw new Error('Invalid card.');
+        await refreshListing({ id: body.id, store, api: ebay });
+        return NextResponse.json({ message: 'eBay listing details refreshed.' });
       }
       case 'publish': {
         if (!isId(body.id)) throw new Error('Invalid card.');
