@@ -91,13 +91,12 @@ export default function ChannelsHub() {
 /* ---------- Stock ---------- */
 function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: string[]; setBatch: (b: string[]) => void; goEbay: () => void }) {
   const [q, setQ] = useState(''); const [where, setWhere] = useState('all'); const [lang, setLang] = useState('all');
-  const [minP, setMinP] = useState(''); const [maxP, setMaxP] = useState('');
-  const lo = minP.trim() === '' ? null : Number(minP); const hi = maxP.trim() === '' ? null : Number(maxP);
+  const [sort, setSort] = useState<'newest' | 'low' | 'high'>('newest');
   const shown = cards.filter((c) => c.available)
-    .filter((c) => { const p = pounds(c.price) ?? 0; return (lo == null || Number.isNaN(lo) || p >= lo) && (hi == null || Number.isNaN(hi) || p <= hi); })
     .filter((c) => !q || `${c.name} ${c.set} ${c.number}`.toLowerCase().includes(q.toLowerCase()))
     .filter((c) => lang === 'all' || (c.language || 'English') === lang)
-    .filter((c) => where === 'all' || (where === 'not-ebay' ? !c.ebay_status || c.ebay_status === 'withdrawn' : where === 'ebay' ? c.ebay_status === 'listed' : where === 'waiting' ? c.ebay_status === 'offer_created' : where === 'no-vinted' ? !c.vinted_item_id : true));
+    .filter((c) => where === 'all' || (where === 'not-ebay' ? !c.ebay_status || c.ebay_status === 'withdrawn' : where === 'ebay' ? c.ebay_status === 'listed' : where === 'waiting' ? c.ebay_status === 'offer_created' : where === 'no-vinted' ? !c.vinted_item_id : true))
+    .sort((a, b) => sort === 'newest' ? 0 : sort === 'low' ? (a.price ?? 0) - (b.price ?? 0) : (b.price ?? 0) - (a.price ?? 0));
   const langs = [...new Set(cards.map((c) => c.language || 'English'))];
   const sel = new Set(batch);
   const toggle = (id: string) => setBatch(sel.has(id) ? batch.filter((x) => x !== id) : [...batch, id]);
@@ -109,9 +108,9 @@ function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: strin
         <option value="all">All channels</option><option value="not-ebay">Not on eBay</option><option value="waiting">Waiting to publish on eBay</option><option value="ebay">Live on eBay</option><option value="no-vinted">Not on Vinted</option>
       </select>
       <select value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Filter by language"><option value="all">All languages</option>{langs.map((l) => <option key={l}>{l}</option>)}</select>
-      <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="Min £" value={minP} onChange={(e) => setMinP(e.target.value)} aria-label="Minimum price in pounds" style={{ width: '6.5rem' }} />
-      <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="Max £" value={maxP} onChange={(e) => setMaxP(e.target.value)} aria-label="Maximum price in pounds" style={{ width: '6.5rem' }} />
-      {(minP || maxP) && <button type="button" onClick={() => { setMinP(''); setMaxP(''); }}>Any price</button>}
+      <select value={sort} onChange={(e) => setSort(e.target.value as 'newest' | 'low' | 'high')} aria-label="Sort stock">
+        <option value="newest">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option>
+      </select>
       <span className={s.spacer} />
       <button type="button" onClick={() => setBatch([...new Set([...batch, ...selectable.slice(0, 20).map((c) => c.id)])])} disabled={!selectable.length}>Select {Math.min(20, selectable.length)} shown</button>
       <button type="button" className={s.primary} disabled={!batch.length} onClick={goEbay}>List {batch.length || ''} on eBay →</button>
