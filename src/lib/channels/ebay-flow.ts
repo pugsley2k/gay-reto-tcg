@@ -129,3 +129,12 @@ export async function syncChannels({ store, api, since, log = () => {} }: { stor
   }
   return { soldOnEbay, withdrawn, endedOnEbay, failed };
 }
+
+/** Re-send the listing details (photos, title, description) for a card already on eBay. Price and status are unchanged. */
+export async function refreshListing({ id, store, api }: { id: string; store: Store; api: Api }) {
+  const card = await store.card(id);
+  if (!card) throw new Error('Card not found.');
+  if (!card.ebay_sku || !['listed', 'offer_created'].includes(card.ebay_status || '')) throw new Error('This card is not on eBay.');
+  await api.putItem(card.ebay_sku, buildInventoryItem(card));
+  return { sku: card.ebay_sku };
+}
