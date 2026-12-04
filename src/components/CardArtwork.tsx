@@ -3,7 +3,7 @@ import {completeGrading,gradingLabel,type Grading} from '@/lib/card-grading';
 import styles from './CardArtwork.module.css';
 import {slabPresentation} from '@/lib/slab-presentation';
 
-export default function CardArtwork({card,compact=false,lazy=false}:{card:{name:string;image_url?:string|null;front_image_url?:string|null;grading?:Grading|null};compact?:boolean;lazy?:boolean}) {
+export default function CardArtwork({card,compact=false,lazy=false}:{card:{name:string;image_url?:string|null;front_image_url?:string|null;rarity?:string|null;holo_type?:string|null;grading?:Grading|null};compact?:boolean;lazy?:boolean}) {
   const grading=card.grading;
   const header=slabPresentation(grading)?.header;
   // A photo already shows the real card (or the real slab), so it is never put in an illustrative holder.

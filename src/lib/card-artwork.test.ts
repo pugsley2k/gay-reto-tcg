@@ -23,3 +23,12 @@ test('only photos from the shop card-photos bucket are used',()=>{
   assert.equal(isListingPhoto(photo),true);
   for(const value of ['https://evil.test/card-photos/x.jpg','http://htgchoxjicmmyyeeedag.supabase.co/storage/v1/object/public/card-photos/x.jpg','https://htgchoxjicmmyyeeedag.supabase.co/storage/v1/object/public/other/x.jpg','javascript:alert(1)',null,42])assert.equal(isListingPhoto(value),false);
 });
+
+test('commons, uncommons and reverse holos show the real photo instead of catalogue artwork',()=>{
+  for(const extra of [{rarity:'Common'},{rarity:'uncommon'},{holo_type:'reverse holo'},{holo_type:'Reverse Holo',rarity:'Rare'}]){
+    assert.equal(listingArtwork({image_url:art,front_image_url:photo,...extra}),photo);
+    assert.equal(showsListingPhoto({image_url:art,front_image_url:photo,...extra}),true);
+  }
+  assert.equal(listingArtwork({image_url:art,front_image_url:photo,rarity:'Rare',holo_type:'holo'}),art);
+  assert.equal(listingArtwork({image_url:art,front_image_url:null,rarity:'Common'}),art);
+});
