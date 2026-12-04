@@ -12,7 +12,9 @@ export interface Store {
   update(id: string, patch: Partial<ChannelCard>): Promise<void>;
   markSold(id: string, channel: 'ebay' | 'vinted', soldAt: string, actor?: string | null): Promise<string>;
   goneButOnEbay(): Promise<ChannelCard[]>; // ebay_status in (listed, offer_created) and (not available or sold)
+  liveOnEbay(): Promise<ChannelCard[]>; // ebay_status = listed
 }
+export type OfferState = { status?: string; listing?: { listingId?: string; listingStatus?: string; soldQuantity?: number } };
 export interface Api {
   putItem(sku: string, item: unknown): Promise<unknown>;
   offersForSku(sku: string): Promise<{ offers?: { offerId: string }[] }>;
@@ -20,6 +22,7 @@ export interface Api {
   updateOffer(id: string, offer: unknown): Promise<unknown>;
   publishOffer(id: string): Promise<{ listingId: string }>;
   withdrawOffer(id: string): Promise<unknown>;
+  getOffer(id: string): Promise<OfferState>;
   ordersSince(iso: string): Promise<{ orders?: { orderId: string; creationDate: string; cancelStatus?: { cancelState?: string }; lineItems?: { sku?: string }[] }[] }>;
 }
 
@@ -65,8 +68,21 @@ export async function publishCard({ id, store, api }: { id: string; store: Store
 export async function withdrawCard({ id, store, api }: { id: string; store: Store; api: Api }) {
   const card = await store.card(id);
   if (!card?.ebay_offer_id) throw new Error('This card is not on eBay.');
-  if (card.ebay_status === 'listed') await api.withdrawOffer(card.ebay_offer_id);
+  if (card.ebay_status === 'listed') {
+    try { await api.withdrawOffer(card.ebay_offer_id); }
+    catch (e) {
+      // Already ended on eBay itself (e.g. in Seller Hub)? Then there is nothing to withdraw — just catch the site up.
+      if (isLive(await api.getOffer(card.ebay_offer_id).catch(() => null) ?? { status: 'PUBLISHED' })) throw e;
+    }
+  }
   await store.update(id, { ebay_status: 'withdrawn' });
+}
+
+/** True while the offer's listing is still up on eBay. */
+export function isLive(o: OfferState) {
+  if (o.status && o.status !== 'PUBLISHED') return false;
+  const ls = o.listing?.listingStatus;
+  return !ls || ls === 'ACTIVE';
 }
 
 /** eBay sales → mark sold here; cards sold/hidden elsewhere → withdraw from eBay. */
@@ -95,5 +111,21 @@ export async function syncChannels({ store, api, since, log = () => {} }: { stor
       withdrawn.push(card.id);
     } catch (e: any) { failed.push({ id: card.id, error: String(e?.message || e) }); }
   }
-  return { soldOnEbay, withdrawn, failed };
+  // Listings ended on eBay directly (Seller Hub, eBay removal, etc.) — the site never hears about these otherwise.
+  const endedOnEbay: string[] = [];
+  for (const card of await store.liveOnEbay()) {
+    if (!card.ebay_offer_id || withdrawn.includes(card.id)) continue;
+    try {
+      const o = await api.getOffer(card.ebay_offer_id);
+      if (isLive(o)) continue;
+      if ((o.listing?.soldQuantity ?? 0) > 0) continue; // a sale — the order check handles it
+      await store.update(card.id, { ebay_status: 'withdrawn' });
+      endedOnEbay.push(card.id);
+      log(`ended on eBay: ${card.name} ${card.number}`);
+    } catch (e: any) {
+      if (e?.status === 404) { await store.update(card.id, { ebay_status: 'withdrawn' }); endedOnEbay.push(card.id); }
+      else failed.push({ id: card.id, error: String(e?.message || e) });
+    }
+  }
+  return { soldOnEbay, withdrawn, endedOnEbay, failed };
 }
