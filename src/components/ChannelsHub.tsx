@@ -133,6 +133,7 @@ type Row = { id: string; price: string; result?: Price | null; state?: 'pricing'
 function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, reload }: { data: Data; byId: Map<string, Card>; batch: string[]; setBatch: (b: string[]) => void; act: (k: string, b: Record<string, unknown>, r?: boolean) => Promise<any>; busy: string; setMessage: (m: string) => void; setError: (m: string) => void; reload: () => Promise<void> }) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [running, setRunning] = useState('');
+  const [status, setStatus] = useState(''); // shown right by the Send button, since the page message is off-screen on long batches
   const waiting = data.cards.filter((c) => c.ebay_status === 'offer_created');
   const live = data.cards.filter((c) => c.ebay_status === 'listed');
   const ready = data.connection.connected && !!(data.settings.fulfillment_policy_id && data.settings.payment_policy_id && data.settings.return_policy_id && data.settings.location_key);
@@ -155,14 +156,21 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
     setRunning('');
   }
   async function pushAll() {
-    setRunning('push'); setError(''); let ok = 0;
-    for (const c of batchCards) {
+    const cards = batchCards; if (!cards.length) return;
+    setRunning('push'); setError(''); setMessage(''); setStatus(''); let ok = 0;
+    const failed: string[] = []; const errors: string[] = [];
+    for (const [i, c] of cards.entries()) {
+      setStatus(`Sending ${i + 1} of ${cards.length}…`);
       setRow(c.id, { state: 'pushing', note: '' });
       try { await api({ action: 'push', id: c.id, price: rows[c.id]?.price }); setRow(c.id, { state: 'done', note: 'Ready to publish' }); ok++; }
-      catch (e) { setRow(c.id, { state: 'error', note: e instanceof Error ? e.message : 'Failed' }); }
+      catch (e) { const msg = e instanceof Error ? e.message : 'Failed'; failed.push(c.id); errors.push(`${c.name}: ${msg}`); setRow(c.id, { state: 'error', note: msg }); }
     }
-    setRunning(''); setMessage(`${ok}/${batchCards.length} ready on eBay — check them under "Waiting to publish", then publish.`);
-    setBatch(batch.filter((id) => rows[id]?.state === 'error')); await reload();
+    setRunning('');
+    const summary = ok ? `${ok} of ${cards.length} sent — they're under "Waiting to publish" below (not live yet).` : `None of the ${cards.length} card(s) went to eBay.`;
+    setStatus(failed.length ? `${summary} ${failed.length} failed — see the reasons on each card.` : summary);
+    if (errors.length) setError(errors.join(' · ')); else setMessage(summary);
+    setBatch(failed); // keep only the failures, with their reasons, so nothing silently disappears
+    await reload();
   }
   async function publishAll(cards: Card[]) {
     setRunning('publish'); let ok = 0; const errors: string[] = [];
@@ -181,8 +189,9 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
           <span className={s.spacer} />
           {!!batchCards.length && <><button type="button" onClick={() => setBatch([])}>Clear</button>
             <button type="button" onClick={() => void priceAll()} disabled={!!running}>{running === 'price' ? 'Checking prices…' : 'Check prices'}</button>
-            <button type="button" className={s.primary} onClick={() => void pushAll()} disabled={!!running}>{running === 'push' ? 'Sending to eBay…' : `Send ${batchCards.length} to eBay (not live)`}</button></>}
+            <button type="button" className={s.primary} onClick={() => void pushAll()} disabled={!!running} title={running === 'price' ? 'Wait for the price check to finish' : undefined}>{running === 'push' ? 'Sending to eBay…' : running === 'price' ? 'Checking prices first…' : `Send ${batchCards.length} to eBay (not live)`}</button></>}
         </div>
+        {status && <p className={s.muted} role="status" aria-live="polite">{status}</p>}
         <ul className={s.previewList}>{batchCards.map((c) => <Preview key={c.id} c={c} price={Number(rows[c.id]?.price) || null} settings={data.settings} aside={
           <div className={s.rowCtl}>
             <label>eBay price £<input inputMode="decimal" value={rows[c.id]?.price ?? ''} onChange={(e) => setRow(c.id, { price: e.target.value })} aria-label={`eBay price for ${c.name}`} /></label>
