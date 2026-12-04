@@ -15,7 +15,7 @@ async function getArrivals() {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return { cards: [], failed: true };
   try {
-    const { data, error } = await createClient(url, key).from('Card').select('id,name,image_url,front_image_url,price,set,language').eq('available', true).or('image_url.not.is.null,front_image_url.not.is.null').order('createdAt', { ascending: false }).limit(12);
+    const { data, error } = await createClient(url, key).from('Card').select('id,name,image_url,front_image_url,price,set,language,rarity,holo_type').eq('available', true).or('image_url.not.is.null,front_image_url.not.is.null').order('createdAt', { ascending: false }).limit(12);
     return { cards: (data ?? []).map(card=>({...card,image_url:listingArtwork(card)})), failed: !!error };
   } catch { return { cards: [], failed: true }; }
 }
