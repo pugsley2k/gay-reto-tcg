@@ -44,6 +44,7 @@ export const ebay = {
   updateOffer: (id: string, offer: unknown) => call('PUT', `/sell/inventory/v1/offer/${enc(id)}`, offer, 3),
   publishOffer: (id: string) => call<{ listingId: string }>('POST', `/sell/inventory/v1/offer/${enc(id)}/publish`),
   withdrawOffer: (id: string) => call('POST', `/sell/inventory/v1/offer/${enc(id)}/withdraw`),
+  getOffer: (id: string) => call<{ status?: string; listing?: { listingId?: string; listingStatus?: string; soldQuantity?: number } }>('GET', `/sell/inventory/v1/offer/${enc(id)}`),
   ordersSince: (iso: string) => call<{ orders?: EbayOrder[] }>('GET', `/sell/fulfillment/v1/order?filter=${enc(`creationdate:[${iso}..]`)}&limit=200`),
 };
 export type EbayApi = typeof ebay;

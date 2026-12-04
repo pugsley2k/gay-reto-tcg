@@ -24,6 +24,11 @@ export const store: Store = {
     if (error) throw new Error('Could not read eBay listings to sync.');
     return (data || []) as ChannelCard[];
   },
+  async liveOnEbay() {
+    const { data, error } = await serverDb().from('Card').select(CARD_COLUMNS).eq('ebay_status', 'listed').limit(500);
+    if (error) throw new Error('Could not read live eBay listings.');
+    return (data || []) as ChannelCard[];
+  },
 };
 
 export async function getSettings(): Promise<EbaySettings & { postage_label: string | null; returns_label: string | null; sync_enabled: boolean; last_sync_at: string | null; last_sync_summary: any }> {

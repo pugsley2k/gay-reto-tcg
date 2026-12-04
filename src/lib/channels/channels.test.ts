@@ -59,6 +59,7 @@ function fakes(cards: ChannelCard[]) {
     async update(id, patch) { Object.assign(rows.get(id)!, patch); },
     async markSold(id, channel) { const c = rows.get(id)!; if (c.sold_at) return 'already_sold'; Object.assign(c, { sold_at: 'now', available: false, ...(channel === 'ebay' ? { ebay_status: 'sold' } : {}) }); return 'sold'; },
     async goneButOnEbay() { return [...rows.values()].filter((c) => ['listed', 'offer_created'].includes(c.ebay_status || '') && (!c.available || c.sold_at)); },
+    async liveOnEbay() { return [...rows.values()].filter((c) => c.ebay_status === 'listed'); },
   };
   const api: Api = {
     async putItem(sku) { calls.push(`put ${sku}`); return null; },
@@ -67,6 +68,7 @@ function fakes(cards: ChannelCard[]) {
     async updateOffer() { calls.push('update'); return null; },
     async publishOffer(id) { calls.push(`publish ${id}`); return { listingId: 'L1' }; },
     async withdrawOffer(id) { calls.push(`withdraw ${id}`); return null; },
+    async getOffer() { return { status: 'PUBLISHED', listing: { listingStatus: 'ACTIVE' } }; },
     async ordersSince() { return { orders: [] }; },
   };
   return { rows, calls, store, api };
@@ -105,4 +107,27 @@ test('sync: eBay sale marks sold; Vinted/site sale withdraws the eBay listing', 
   assert.equal(f.rows.get('a')!.ebay_status, 'sold');
   assert.deepEqual(f.calls, ['withdraw O-b']);
   assert.equal(f.rows.get('c')!.ebay_status, 'listed');
+});
+
+test('sync: listing ended directly on eBay stops showing as live', async () => {
+  const f = fakes([
+    card({ id: 'live', ebay_status: 'listed', ebay_offer_id: 'O-live' }),
+    card({ id: 'ended', ebay_status: 'listed', ebay_offer_id: 'O-ended' }),
+  ]);
+  f.api.getOffer = async (id) => id === 'O-ended' ? { status: 'UNPUBLISHED', listing: { listingStatus: 'ENDED', soldQuantity: 0 } } : { status: 'PUBLISHED', listing: { listingStatus: 'ACTIVE' } };
+  const r = await syncChannels({ store: f.store, api: f.api, since: '2026-11-01' });
+  assert.deepEqual(r.endedOnEbay, ['ended']);
+  assert.equal(f.rows.get('ended')!.ebay_status, 'withdrawn');
+  assert.equal(f.rows.get('live')!.ebay_status, 'listed');
+});
+
+test('End listing works when eBay already ended it', async () => {
+  const f = fakes([card({ ebay_status: 'listed', ebay_offer_id: 'O1' })]);
+  f.api.withdrawOffer = async () => { throw new Error('Offer is not published'); };
+  f.api.getOffer = async () => ({ status: 'UNPUBLISHED', listing: { listingStatus: 'ENDED' } });
+  await withdrawCard({ id: 'abc', store: f.store, api: f.api });
+  assert.equal(f.rows.get('abc')!.ebay_status, 'withdrawn');
+  f.rows.get('abc')!.ebay_status = 'listed';
+  f.api.getOffer = async () => ({ status: 'PUBLISHED', listing: { listingStatus: 'ACTIVE' } });
+  await assert.rejects(withdrawCard({ id: 'abc', store: f.store, api: f.api }), /not published/);
 });

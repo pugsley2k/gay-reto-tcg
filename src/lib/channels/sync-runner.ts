@@ -12,7 +12,7 @@ export async function runEbaySync(trigger: 'schedule' | 'manual') {
   const since = settings.last_order_sync || new Date(startedAt.getTime() - 30 * 864e5).toISOString();
   try {
     const r = await syncChannels({ store, api: ebay, since });
-    const summary = { trigger, at: startedAt.toISOString(), soldOnEbay: r.soldOnEbay, withdrawn: r.withdrawn.length, failed: r.failed };
+    const summary = { trigger, at: startedAt.toISOString(), soldOnEbay: r.soldOnEbay, withdrawn: r.withdrawn.length, endedOnEbay: r.endedOnEbay.length, failed: r.failed };
     // Overlap one hour so an order created during the run is never missed; marking sold is idempotent.
     await saveSettings({ last_order_sync: new Date(startedAt.getTime() - 3600e3).toISOString(), last_sync_at: startedAt.toISOString(), last_sync_summary: summary });
     return summary;
