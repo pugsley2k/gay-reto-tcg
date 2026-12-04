@@ -91,7 +91,10 @@ export default function ChannelsHub() {
 /* ---------- Stock ---------- */
 function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: string[]; setBatch: (b: string[]) => void; goEbay: () => void }) {
   const [q, setQ] = useState(''); const [where, setWhere] = useState('all'); const [lang, setLang] = useState('all');
+  const [minP, setMinP] = useState(''); const [maxP, setMaxP] = useState('');
+  const lo = minP.trim() === '' ? null : Number(minP); const hi = maxP.trim() === '' ? null : Number(maxP);
   const shown = cards.filter((c) => c.available)
+    .filter((c) => { const p = pounds(c.price) ?? 0; return (lo == null || Number.isNaN(lo) || p >= lo) && (hi == null || Number.isNaN(hi) || p <= hi); })
     .filter((c) => !q || `${c.name} ${c.set} ${c.number}`.toLowerCase().includes(q.toLowerCase()))
     .filter((c) => lang === 'all' || (c.language || 'English') === lang)
     .filter((c) => where === 'all' || (where === 'not-ebay' ? !c.ebay_status || c.ebay_status === 'withdrawn' : where === 'ebay' ? c.ebay_status === 'listed' : where === 'waiting' ? c.ebay_status === 'offer_created' : where === 'no-vinted' ? !c.vinted_item_id : true));
@@ -106,6 +109,9 @@ function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: strin
         <option value="all">All channels</option><option value="not-ebay">Not on eBay</option><option value="waiting">Waiting to publish on eBay</option><option value="ebay">Live on eBay</option><option value="no-vinted">Not on Vinted</option>
       </select>
       <select value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Filter by language"><option value="all">All languages</option>{langs.map((l) => <option key={l}>{l}</option>)}</select>
+      <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="Min £" value={minP} onChange={(e) => setMinP(e.target.value)} aria-label="Minimum price in pounds" style={{ width: '6.5rem' }} />
+      <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="Max £" value={maxP} onChange={(e) => setMaxP(e.target.value)} aria-label="Maximum price in pounds" style={{ width: '6.5rem' }} />
+      {(minP || maxP) && <button type="button" onClick={() => { setMinP(''); setMaxP(''); }}>Any price</button>}
       <span className={s.spacer} />
       <button type="button" onClick={() => setBatch([...new Set([...batch, ...selectable.slice(0, 20).map((c) => c.id)])])} disabled={!selectable.length}>Select {Math.min(20, selectable.length)} shown</button>
       <button type="button" className={s.primary} disabled={!batch.length} onClick={goEbay}>List {batch.length || ''} on eBay →</button>
@@ -133,6 +139,7 @@ type Row = { id: string; price: string; result?: Price | null; state?: 'pricing'
 function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, reload }: { data: Data; byId: Map<string, Card>; batch: string[]; setBatch: (b: string[]) => void; act: (k: string, b: Record<string, unknown>, r?: boolean) => Promise<any>; busy: string; setMessage: (m: string) => void; setError: (m: string) => void; reload: () => Promise<void> }) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [running, setRunning] = useState('');
+  const [status, setStatus] = useState(''); // shown right by the Send button, since the page message is off-screen on long batches
   const waiting = data.cards.filter((c) => c.ebay_status === 'offer_created');
   const live = data.cards.filter((c) => c.ebay_status === 'listed');
   const ready = data.connection.connected && !!(data.settings.fulfillment_policy_id && data.settings.payment_policy_id && data.settings.return_policy_id && data.settings.location_key);
@@ -155,14 +162,21 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
     setRunning('');
   }
   async function pushAll() {
-    setRunning('push'); setError(''); let ok = 0;
-    for (const c of batchCards) {
+    const cards = batchCards; if (!cards.length) return;
+    setRunning('push'); setError(''); setMessage(''); setStatus(''); let ok = 0;
+    const failed: string[] = []; const errors: string[] = [];
+    for (const [i, c] of cards.entries()) {
+      setStatus(`Sending ${i + 1} of ${cards.length}…`);
       setRow(c.id, { state: 'pushing', note: '' });
       try { await api({ action: 'push', id: c.id, price: rows[c.id]?.price }); setRow(c.id, { state: 'done', note: 'Ready to publish' }); ok++; }
-      catch (e) { setRow(c.id, { state: 'error', note: e instanceof Error ? e.message : 'Failed' }); }
+      catch (e) { const msg = e instanceof Error ? e.message : 'Failed'; failed.push(c.id); errors.push(`${c.name}: ${msg}`); setRow(c.id, { state: 'error', note: msg }); }
     }
-    setRunning(''); setMessage(`${ok}/${batchCards.length} ready on eBay — check them under "Waiting to publish", then publish.`);
-    setBatch(batch.filter((id) => rows[id]?.state === 'error')); await reload();
+    setRunning('');
+    const summary = ok ? `${ok} of ${cards.length} sent — they're under "Waiting to publish" below (not live yet).` : `None of the ${cards.length} card(s) went to eBay.`;
+    setStatus(failed.length ? `${summary} ${failed.length} failed — see the reasons on each card.` : summary);
+    if (errors.length) setError(errors.join(' · ')); else setMessage(summary);
+    setBatch(failed); // keep only the failures, with their reasons, so nothing silently disappears
+    await reload();
   }
   async function publishAll(cards: Card[]) {
     setRunning('publish'); let ok = 0; const errors: string[] = [];
@@ -181,14 +195,16 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
           <span className={s.spacer} />
           {!!batchCards.length && <><button type="button" onClick={() => setBatch([])}>Clear</button>
             <button type="button" onClick={() => void priceAll()} disabled={!!running}>{running === 'price' ? 'Checking prices…' : 'Check prices'}</button>
-            <button type="button" className={s.primary} onClick={() => void pushAll()} disabled={!!running}>{running === 'push' ? 'Sending to eBay…' : `Send ${batchCards.length} to eBay (not live)`}</button></>}
+            <button type="button" className={s.primary} onClick={() => void pushAll()} disabled={!!running} title={running === 'price' ? 'Wait for the price check to finish' : undefined}>{running === 'push' ? 'Sending to eBay…' : running === 'price' ? 'Checking prices first…' : `Send ${batchCards.length} to eBay (not live)`}</button></>}
         </div>
+        {status && <p className={s.muted} role="status" aria-live="polite">{status}</p>}
         <ul className={s.previewList}>{batchCards.map((c) => <Preview key={c.id} c={c} price={Number(rows[c.id]?.price) || null} settings={data.settings} aside={
           <div className={s.rowCtl}>
             <label>eBay price £<input inputMode="decimal" value={rows[c.id]?.price ?? ''} onChange={(e) => setRow(c.id, { price: e.target.value })} aria-label={`eBay price for ${c.name}`} /></label>
             <small>Site/Vinted {money(pounds(c.price))}</small>
             {rows[c.id]?.result && <small className={rows[c.id]!.result!.confidence === 'high' ? s.okText : s.warnText}>Confidence {rows[c.id]!.result!.confidence} · eBay {money(rows[c.id]!.result!.sources.ebay)} ({rows[c.id]!.result!.ebayCount}) · Cardmarket {money(rows[c.id]!.result!.sources.cardmarket)}</small>}
             {rows[c.id]?.state === 'pricing' && <small>Checking…</small>}{rows[c.id]?.state === 'pushing' && <small>Sending…</small>}
+            {!rows[c.id]?.note && Number(rows[c.id]?.price) > 0 && Number(rows[c.id]?.price) < 0.99 && <small className={s.warnText}>eBay won't take less than £0.99 — raise the price or remove this card.</small>}
             {rows[c.id]?.note && <small className={rows[c.id]?.state === 'error' ? s.warnText : s.okText}>{rows[c.id]?.note}</small>}
             <button type="button" onClick={() => setBatch(batch.filter((x) => x !== c.id))}>Remove</button>
           </div>} />)}</ul>

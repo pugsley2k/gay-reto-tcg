@@ -84,7 +84,8 @@ export function buildOffer(card: ListingCard, priceGbp: number, opts: { policies
 export function problemsWith(card: ListingCard, priceGbp: number | null | undefined): string[] {
   const p: string[] = [];
   if (!imagesFor(card).length) p.push('no https photo');
-  if (!(Number(priceGbp) >= 0.99)) p.push('no price');
+  if (!Number(priceGbp)) p.push('no price');
+  else if (Number(priceGbp) < 0.99) p.push("price is under eBay's £0.99 minimum");
   if (!card.name) p.push('no name');
   if (!parseNumber(card.number).raw) p.push('no card number');
   return p;
