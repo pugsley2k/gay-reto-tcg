@@ -47,8 +47,13 @@ export function buildDescription(card: ListingCard, footer = "The photos show th
   return `<p><b>${esc(card.name)}</b> – ${esc(card.set)} ${esc(card.number)}</p>\n<ul>${rows.map(([k, v]) => `<li><b>${esc(k)}:</b> ${esc(v)}</li>`).join('')}</ul>\n<p>${esc(footer)}</p>`;
 }
 
+// The catalogue picture (image_url) shows the standard print. For reverse holos it shows the wrong finish, and
+// Topps cards have no true catalogue match, so those listings use Gareth's own photos only.
+export function ownPhotosOnly(card: ListingCard): boolean {
+  return /reverse/i.test(card.holo_type || '') || /topps/i.test([card.set, card.rarity, card.name].filter(Boolean).join(' '));
+}
 export function imagesFor(card: ListingCard): string[] {
-  return [card.front_image_url, card.back_image_url, card.image_url, card.scan_url]
+  return [card.front_image_url, card.back_image_url, ownPhotosOnly(card) ? null : card.image_url, card.scan_url]
     .filter((u): u is string => typeof u === 'string' && /^https:\/\//.test(u))
     .filter((u, i, a) => a.indexOf(u) === i).slice(0, 12);
 }

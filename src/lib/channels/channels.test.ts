@@ -131,3 +131,12 @@ test('End listing works when eBay already ended it', async () => {
   f.api.getOffer = async () => ({ status: 'PUBLISHED', listing: { listingStatus: 'ACTIVE' } });
   await assert.rejects(withdrawCard({ id: 'abc', store: f.store, api: f.api }), /not published/);
 });
+
+test('reverse holos and Topps cards list with own photos only, no catalogue picture', () => {
+  const stock = 'https://images.tcgdex.net/x/high.webp';
+  assert.ok(imagesFor(card({ image_url: stock })).includes(stock));
+  assert.ok(!imagesFor(card({ image_url: stock, holo_type: 'reverse holo' })).includes(stock));
+  assert.ok(!imagesFor(card({ image_url: stock, set: 'Topps TV Animation Series 1' })).includes(stock));
+  assert.ok(!imagesFor(card({ image_url: stock, rarity: 'Topps foil' })).includes(stock));
+  assert.deepEqual(imagesFor(card({ image_url: stock, holo_type: 'Reverse Holo' })), ['https://x.supabase.co/front.jpg', 'https://x.supabase.co/back.jpg']);
+});
