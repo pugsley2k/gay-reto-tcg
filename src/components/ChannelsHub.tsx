@@ -198,6 +198,7 @@ function Ebay({ data, byId, batch, setBatch, act, busy, setMessage, setError, re
             <small>Site/Vinted {money(pounds(c.price))}</small>
             {rows[c.id]?.result && <small className={rows[c.id]!.result!.confidence === 'high' ? s.okText : s.warnText}>Confidence {rows[c.id]!.result!.confidence} · eBay {money(rows[c.id]!.result!.sources.ebay)} ({rows[c.id]!.result!.ebayCount}) · Cardmarket {money(rows[c.id]!.result!.sources.cardmarket)}</small>}
             {rows[c.id]?.state === 'pricing' && <small>Checking…</small>}{rows[c.id]?.state === 'pushing' && <small>Sending…</small>}
+            {!rows[c.id]?.note && Number(rows[c.id]?.price) > 0 && Number(rows[c.id]?.price) < 0.99 && <small className={s.warnText}>eBay won't take less than £0.99 — raise the price or remove this card.</small>}
             {rows[c.id]?.note && <small className={rows[c.id]?.state === 'error' ? s.warnText : s.okText}>{rows[c.id]?.note}</small>}
             <button type="button" onClick={() => setBatch(batch.filter((x) => x !== c.id))}>Remove</button>
           </div>} />)}</ul>
