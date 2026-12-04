@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import s from './ChannelsHub.module.css';
 import { buildTitle, CARD_CONDITION, imagesFor } from '@/lib/channels/ebay-listing';
 import { normCondition } from '@/lib/channels/util';
@@ -99,8 +99,17 @@ function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: strin
     .sort((a, b) => sort === 'newest' ? 0 : sort === 'low' ? (a.price ?? 0) - (b.price ?? 0) : (b.price ?? 0) - (a.price ?? 0));
   const langs = [...new Set(cards.map((c) => c.language || 'English'))];
   const sel = new Set(batch);
-  const toggle = (id: string) => setBatch(sel.has(id) ? batch.filter((x) => x !== id) : [...batch, id]);
   const selectable = shown.filter((c) => !c.ebay_status || c.ebay_status === 'withdrawn');
+  const last = useRef<string | null>(null);
+  // Click toggles one card; shift-click selects (or clears) every listable card between the last click and this one.
+  const pick = (id: string, shift: boolean) => {
+    const on = !sel.has(id);
+    const from = shift && last.current ? shown.findIndex((c) => c.id === last.current) : -1;
+    const to = shown.findIndex((c) => c.id === id);
+    const ids = from >= 0 && to >= 0 ? shown.slice(Math.min(from, to), Math.max(from, to) + 1).filter((c) => !c.ebay_status || c.ebay_status === 'withdrawn').map((c) => c.id) : [id];
+    setBatch(on ? [...new Set([...batch, ...ids])] : batch.filter((x) => !ids.includes(x)));
+    last.current = id;
+  };
   return <div>
     <div className={s.toolbar}>
       <input type="search" placeholder="Search name, set or number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search stock" />
@@ -112,16 +121,17 @@ function Stock({ cards, batch, setBatch, goEbay }: { cards: Card[]; batch: strin
         <option value="newest">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option>
       </select>
       <span className={s.spacer} />
-      <button type="button" onClick={() => setBatch([...new Set([...batch, ...selectable.slice(0, 20).map((c) => c.id)])])} disabled={!selectable.length}>Select {Math.min(20, selectable.length)} shown</button>
+      <button type="button" onClick={() => setBatch([...new Set([...batch, ...selectable.map((c) => c.id)])])} disabled={!selectable.length}>Select all {selectable.length} shown</button>
+      {batch.length > 0 && <button type="button" onClick={() => { setBatch([]); last.current = null; }}>Clear selection</button>}
       <button type="button" className={s.primary} disabled={!batch.length} onClick={goEbay}>List {batch.length || ''} on eBay →</button>
     </div>
-    <p className={s.muted}>{shown.length} cards</p>
+    <p className={s.muted}>{shown.length} cards · tip: click one card, then shift-click another to select everything in between</p>
     <ul className={s.grid}>
       {shown.map((c) => {
         const can = !c.ebay_status || c.ebay_status === 'withdrawn';
         return <li key={c.id} className={`${s.tile} ${sel.has(c.id) ? s.selected : ''}`}>
-          <label>
-            {can && <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.name}`} />}
+          <label onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}>
+            {can && <input type="checkbox" checked={sel.has(c.id)} onChange={() => {}} onClick={(e) => pick(c.id, e.shiftKey)} aria-label={`Select ${c.name}`} />}
             {thumb(c) ? <img src={thumb(c)} alt="" loading="lazy" /> : <div className={s.noimg}>No photo</div>}
             <strong>{c.name}</strong>
             <small>{c.set} · {c.number}{c.language && c.language !== 'English' ? ` · ${c.language}` : ''}</small>
